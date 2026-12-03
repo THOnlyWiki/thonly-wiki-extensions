@@ -1,397 +1,218 @@
-/*
- * 「线下活动速查表」管理员 AI 整理：
- *  - 只有页面渲染时通过 PROTECT 权限的人才会看到按钮；
- *  - 配置 / endpoint / model / key 都由服务端保存，前端只提交年份、宣传文案和候选操作；
- *  - AI 只生成候选，必须管理员在预览里确认后才会写入；没有删除操作。
- */
 (function () {
     'use strict';
-
+    var dialog = document.getElementById('thonly-ai-dialog');
+    var config = document.getElementById('thonly-ai-config');
+    if (config) config.addEventListener('click', function () {
+        location.href = (window.mw && mw.config.get('wgArticlePath') || '/wiki/$1').replace('$1', encodeURIComponent('特殊:AI管理'));
+    });
+    if (!dialog) return;
     var BASE = '/api/thonly-activity/ai';
-    var MAX_TEXT = 120000;
-    var proposed = [];
-
-    function byId(id) {
-        return document.getElementById(id);
+    var labels = {}, session = null, dirty = false, busy = false, images = [], opener;
+    dialog.querySelectorAll('[data-ai-label]').forEach(function (el) { labels[el.dataset.aiLabel] = el.textContent; });
+    function t(key) { return labels[key] || key; }
+    function el(id) { return document.getElementById('thonly-ai-' + id); }
+    function node(tag, value, className) {
+        var item = document.createElement(tag);
+        if (value != null) item.textContent = value;
+        if (className) item.className = className;
+        return item;
     }
-
-    function show(element, visible) {
-        if (element) {
-            element.hidden = !visible;
-        }
+    function button(label, action) {
+        var item = node('button', label, 'wiki-button'); item.type = 'button'; item.addEventListener('click', action); return item;
     }
-
-    function text(element, value) {
-        if (element) {
-            element.textContent = value == null ? '' : value;
-        }
+    function status(value) { el('status').textContent = value || ''; }
+    function year() { return Number(document.querySelector('table.thonly-excel').dataset.year); }
+    async function request(path, data) {
+        var response = await fetch(BASE + path, {method: data ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
+            headers: {'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}, body: data ? JSON.stringify(data) : undefined});
+        var result = await response.json().catch(function () { return {}; });
+        if (!response.ok) throw new Error(result.message || 'HTTP ' + response.status);
+        return result;
     }
-
-    function showMessage(id, message, ok) {
-        var element = byId(id);
-        if (!element) {
-            return;
-        }
-        element.textContent = message || '';
-        element.className = 'form-message' + (ok ? ' success' : '');
-        element.hidden = !message;
-    }
-
-    function currentYear() {
-        var table = document.querySelector('table.thonly-excel');
-        return table ? (table.getAttribute('data-year') || '') : '';
-    }
-
-    function getJson(url) {
-        return fetch(url, {
-            headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
-            credentials: 'same-origin'
-        }).then(readResponse);
-    }
-
-    function postForm(url, params) {
-        return fetch(url, {
-            method: 'POST',
-            headers: {
-                'Accept': 'application/json',
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'X-Requested-With': 'XMLHttpRequest'
-            },
-            body: params,
-            credentials: 'same-origin'
-        }).then(readResponse);
-    }
-
-    function postJson(url, body) {
-        return fetch(url, {
-            method: 'POST',
-            headers: {
-                'Accept': 'application/json',
-                'Content-Type': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest'
-            },
-            body: JSON.stringify(body),
-            credentials: 'same-origin'
-        }).then(readResponse);
-    }
-
-    function readResponse(response) {
-        return response.json().catch(function () {
-            return {message: 'HTTP ' + response.status};
-        }).then(function (data) {
-            if (!response.ok) {
-                throw new Error((data && data.message) || ('HTTP ' + response.status));
-            }
-            return data;
+    function approvedCount() { return Array.from(el('result').querySelectorAll('[data-approve]')).filter(function (i) { return i.checked; }).length; }
+    function controls() {
+        ['organize', 'new', 'reload', 'save-review', 'apply', 'sessions', 'text', 'images'].forEach(function (id) { el(id).disabled = busy; });
+        el('save-review').disabled = busy || !session || !dirty;
+        el('apply').disabled = busy || !session || approvedCount() === 0;
+        el('apply').textContent = t('apply') + ' (' + approvedCount() + ')';
+        dialog.querySelectorAll('.thonly-ai-proposal input,.thonly-ai-proposal select').forEach(function (input) {
+            input.disabled = busy || input.closest('.thonly-ai-proposal').dataset.applied === 'true';
         });
     }
-
-    // ---------- 配置 ----------
-
-    var configDialog = byId('thonly-ai-config-dialog');
-    var configButton = byId('thonly-ai-config');
-
-    function setChecked(id, value) {
-        var input = byId(id);
-        if (input) {
-            input.checked = !!value;
-        }
+    async function run(action) {
+        if (busy) return;
+        busy = true; controls();
+        try { await action(); } catch (error) { status(error.message); }
+        finally { busy = false; controls(); }
     }
-
-    function openConfig() {
-        if (!configDialog) {
-            return;
-        }
-        show(configDialog, true);
-        showMessage('thonly-ai-config-message', '', false);
-        getJson(BASE + '/config').then(function (data) {
-            setChecked('thonly-ai-config-enabled', data.enabled);
-            setChecked('thonly-ai-config-allow-private', data.allowPrivate);
-            setChecked('thonly-ai-config-clear-key', false);
-            var label = byId('thonly-ai-config-label');
-            var base = byId('thonly-ai-config-base-url');
-            var model = byId('thonly-ai-config-model');
-            var key = byId('thonly-ai-config-key');
-            if (label) { label.value = data.buttonLabel || 'AI 整理导入'; }
-            if (base) { base.value = data.baseUrl || ''; }
-            if (model) { model.value = data.model || ''; }
-            if (key) { key.value = ''; }
-            text(byId('thonly-ai-key-hint'),
-                data.keyConfigured ? '已保存 API Key；留空表示不修改。' : '还没有保存 API Key（不需要密钥的本地接口可以留空）。');
-        }).catch(function (error) {
-            showMessage('thonly-ai-config-message', error.message || '读取 AI 配置失败。', false);
+    async function list() {
+        var rows = await request('/sessions?year=' + year());
+        el('sessions').replaceChildren(node('option', t('chooseSession')));
+        el('sessions').firstChild.value = '';
+        rows.forEach(function (row) {
+            var option = node('option', row.title + ' · ' + new Date(row.updated_at).toLocaleString());
+            option.value = row.id; el('sessions').appendChild(option);
         });
+        el('sessions').value = session ? session.id : '';
     }
-
-    function saveConfig() {
-        var enabled = byId('thonly-ai-config-enabled');
-        var label = byId('thonly-ai-config-label');
-        var base = byId('thonly-ai-config-base-url');
-        var model = byId('thonly-ai-config-model');
-        var key = byId('thonly-ai-config-key');
-        var clearKey = byId('thonly-ai-config-clear-key');
-        var allowPrivate = byId('thonly-ai-config-allow-private');
-        var params = new URLSearchParams({
-            enabled: enabled && enabled.checked ? '1' : '0',
-            buttonLabel: label ? label.value.trim() : '',
-            baseUrl: base ? base.value.trim() : '',
-            model: model ? model.value.trim() : '',
-            allowPrivate: allowPrivate && allowPrivate.checked ? '1' : '0',
-            clearKey: clearKey && clearKey.checked ? '1' : '0'
+    async function save() {
+        if (!dirty || !session) return;
+        var decisions = [];
+        el('result').querySelectorAll('.thonly-ai-proposal').forEach(function (card) {
+            if (card.dataset.applied === 'true') return;
+            var fields = {};
+            card.querySelectorAll('[data-field]').forEach(function (input) { fields[input.dataset.field] = input.value; });
+            decisions.push({key: card.dataset.key, revision: Number(card.dataset.revision), fields: fields,
+                approved: card.querySelector('[data-approve]').checked, rejected: card.querySelector('[data-reject]').checked});
         });
-        if (key && key.value.trim()) {
-            params.set('apiKey', key.value.trim());
-        }
-        if (enabled && enabled.checked
-                && (!base || !base.value.trim() || !model || !model.value.trim())) {
-            showMessage('thonly-ai-config-message', '启用 AI 前请填写接口地址和模型名称。', false);
-            return;
-        }
-        postForm(BASE + '/config', params).then(function () {
-            show(configDialog, false);
-            if (window.ThonlyActivity) return window.ThonlyActivity.refresh('已保存 AI 配置。');
-        }).catch(function (error) {
-            showMessage('thonly-ai-config-message', error.message || '保存失败。', false);
+        session = await request('/sessions/' + session.id + '/review', {version: session.version, decisions: decisions});
+        dirty = false; render(); status(t('saved'));
+    }
+    function date(value) { return new Date(value).toLocaleString(document.documentElement.lang || undefined); }
+    function imagePreview(image, parent) {
+        var preview = node('img'); preview.src = 'data:' + image.mediaType + ';base64,' + image.data;
+        preview.alt = t('images'); preview.loading = 'lazy'; parent.appendChild(preview);
+    }
+    function render() {
+        el('meta').textContent = session ? session.year + ' · ' + session.owner + ' · v' + session.version : '';
+        var turns = el('turns'); turns.replaceChildren();
+        (session ? session.turns : []).forEach(function (turn) {
+            var item = node('article'); item.appendChild(node('strong', turn.actor + ' · ' + date(turn.at) + ' · ' + turn.model + ' · ' + t(turn.outcome)));
+            item.appendChild(node('p', turn.text));
+            (turn.images || []).forEach(function (image) { imagePreview(image, item); });
+            (turn.warnings || []).forEach(function (warning) { item.appendChild(node('p', warning, 'thonly-ai-warning')); });
+            if (turn.error) item.appendChild(node('p', turn.error, 'thonly-ai-warning'));
+            var raw = node('details'); raw.appendChild(node('summary', t('modelReply'))); raw.appendChild(node('pre', turn.reply)); item.appendChild(raw);
+            turns.appendChild(item);
         });
-    }
-
-    if (configButton) {
-        configButton.addEventListener('click', function () {
-            var pattern = window.mw && mw.config.get('wgArticlePath') || '/wiki/$1';
-            location.href = pattern.replace('$1', encodeURIComponent('特殊:AI管理'));
-        });
-    }
-    var configSave = byId('thonly-ai-config-save');
-    if (configSave) {
-        configSave.addEventListener('click', saveConfig);
-    }
-
-    // ---------- AI 整理 ----------
-
-    var aiDialog = byId('thonly-ai-dialog');
-    var importButton = byId('thonly-ai-import');
-    var aiText = byId('thonly-ai-text');
-    var status = byId('thonly-ai-status');
-    var result = byId('thonly-ai-result');
-    var applyButton = byId('thonly-ai-apply');
-    var organizeButton = byId('thonly-ai-organize');
-
-    function updateCount() {
-        var element = byId('thonly-ai-count');
-        if (!aiText || !element) {
-            return;
-        }
-        element.textContent = aiText.value.length + ' / ' + MAX_TEXT;
-    }
-
-    function openAi() {
-        if (!aiDialog) {
-            return;
-        }
-        show(aiDialog, true);
-        showMessage('thonly-ai-status', '', false);
-        show(result, false);
-        show(applyButton, false);
-        if (aiText) {
-            aiText.value = '';
-            aiText.focus();
-        }
-        proposed = [];
-        updateCount();
-    }
-
-    function el(tag, className, content) {
-        var element = document.createElement(tag);
-        if (className) {
-            element.className = className;
-        }
-        if (content != null) {
-            element.textContent = content;
-        }
-        return element;
-    }
-
-    function renderResult(data) {
-        if (!result) {
-            return;
-        }
-        result.textContent = '';
-        var warnings = (data && data.warnings) ? data.warnings : [];
-        var operations = (data && data.operations) ? data.operations : [];
-        if (warnings.length) {
-            var warningBox = el('div', 'thonly-ai-warnings');
-            warningBox.appendChild(el('strong', '', 'AI 提示：'));
-            var list = el('ul');
-            warnings.forEach(function (warning) {
-                list.appendChild(el('li', '', warning));
+        var result = el('result'); result.replaceChildren();
+        if (!session || !session.proposals.length) result.appendChild(node('p', t('empty')));
+        (session ? session.proposals : []).forEach(function (p) {
+            var applied = p.state === 'applied';
+            var card = node(applied ? 'details' : 'article', null, 'thonly-ai-proposal'); card.dataset.key = p.key; card.dataset.revision = p.revision;
+            card.dataset.applied = String(applied);
+            if (applied && p.type === 'query') card.open = true;
+            card.appendChild(node(applied ? 'summary' : 'h4', t(p.type) + ' · ' + (p.fields.name || '#' + p.targetId) + ' · ' + t(p.state)));
+            if (p.reason) card.appendChild(node('p', p.reason));
+            if (p.error && !applied) card.appendChild(node('p', p.error, 'thonly-ai-warning'));
+            if ((p.manualFields || []).length) card.appendChild(node('p', t('manual') + ': ' + p.manualFields.map(t).join('、'), 'wiki-hint'));
+            var grid = node('div', null, 'thonly-ai-fields');
+            ['category', 'status', 'name', 'region', 'date', 'qq'].forEach(function (field) {
+                var label = node('label'); label.appendChild(node('span', t(field)));
+                var before = p.before[field] || '', value = p.fields[field] || '';
+                if (p.type === 'update' || p.type === 'delete') label.appendChild(node('span', t('before') + ': ' + (before || '—'), 'thonly-ai-before'));
+                if (p.type === 'delete' || applied) label.appendChild(node('span', value || '—'));
+                else {
+                    var input = node(field === 'category' && p.type !== 'query' ? 'select' : 'input');
+                    if (input.tagName === 'SELECT') ['tho', 'thp', 'school', 'live'].forEach(function (v) {
+                        var option = node('option', v.toUpperCase()); option.value = v; input.appendChild(option);
+                    });
+                    input.value = value; input.dataset.field = field; input.maxLength = field === 'name' ? 200 : 100;
+                    if (before !== value && p.type === 'update') label.classList.add('thonly-ai-changed');
+                    label.appendChild(input);
+                }
+                grid.appendChild(label);
             });
-            warningBox.appendChild(list);
-            result.appendChild(warningBox);
-        }
-        if (!operations.length) {
-            result.appendChild(el('p', 'wiki-hint', '没有可写入的候选活动。可以补充文案后重试。'));
-            show(result, true);
-            show(applyButton, false);
-            return;
-        }
-        var heading = el('p', 'thonly-ai-heading',
-            'AI 找到了 ' + operations.length + ' 条候选操作，请核对后勾选要应用的项：');
-        result.appendChild(heading);
-        var table = el('table', 'thonly-ai-preview');
-        var thead = el('thead');
-        var headRow = el('tr');
-        ['应用', '操作', '名字', '类型', '状态', '地区', '日期', 'QQ群'].forEach(function (title) {
-            headRow.appendChild(el('th', '', title));
-        });
-        thead.appendChild(headRow);
-        table.appendChild(thead);
-        var tbody = el('tbody');
-        operations.forEach(function (operation, index) {
-            var row = el('tr');
-            var checkCell = el('td');
-            var check = document.createElement('input');
-            check.type = 'checkbox';
-            check.checked = true;
-            check.setAttribute('data-ai-index', String(index));
-            checkCell.appendChild(check);
-            row.appendChild(checkCell);
-            row.appendChild(el('td', '', operation.type === 'update' ? '修改' : '新增'));
-            row.appendChild(el('td', '', operation.name || ''));
-            row.appendChild(el('td', '', (operation.category || '').toUpperCase()));
-            row.appendChild(el('td', '', operation.status || ''));
-            row.appendChild(el('td', '', operation.region || ''));
-            row.appendChild(el('td', '', operation.date || ''));
-            row.appendChild(el('td', '', operation.qq || ''));
-            tbody.appendChild(row);
-        });
-        table.appendChild(tbody);
-        result.appendChild(table);
-        proposed = operations;
-        show(result, true);
-        show(applyButton, true);
-    }
-
-    function organize() {
-        if (!aiText) {
-            return;
-        }
-        var value = aiText.value.trim();
-        if (!value) {
-            showMessage('thonly-ai-status', '请先粘贴宣传文案。', false);
-            return;
-        }
-        var year = currentYear();
-        if (!year) {
-            showMessage('thonly-ai-status', '没有找到当前年份。', false);
-            return;
-        }
-        showMessage('thonly-ai-status', '', false);
-        show(result, false);
-        show(applyButton, false);
-        if (organizeButton) {
-            organizeButton.disabled = true;
-        }
-        postJson(BASE + '/organize', {year: Number(year), text: value}).then(function (data) {
-            showMessage('thonly-ai-status', 'AI 已整理，尚未写入。', true);
-            renderResult(data);
-        }).catch(function (error) {
-            showMessage('thonly-ai-status', error.message || 'AI 整理失败。', false);
-        }).finally(function () {
-            if (organizeButton) {
-                organizeButton.disabled = false;
+            card.appendChild(grid);
+            if (applied) card.appendChild(node('p', p.appliedBy + ' · ' + date(p.appliedAt) + (p.resultId ? ' · #' + p.resultId : '')));
+            else {
+                var choices = node('div', null, 'thonly-ai-actions');
+                [['approve', 'approved', p.approved], ['reject', 'reject', p.state === 'rejected']].forEach(function (choice) {
+                    var label = node('label'); var check = node('input'); check.type = 'checkbox'; check.checked = choice[2]; check.dataset[choice[0]] = '';
+                    label.appendChild(check); label.appendChild(node('span', t(choice[1]))); choices.appendChild(label);
+                });
+                card.appendChild(choices);
             }
-        });
-    }
-
-    function apply() {
-        if (!result) {
-            return;
-        }
-        var checks = result.querySelectorAll('input[data-ai-index]:checked');
-        var selected = [];
-        Array.prototype.forEach.call(checks, function (check) {
-            var index = Number(check.getAttribute('data-ai-index'));
-            if (proposed[index]) {
-                selected.push(proposed[index]);
+            if (p.results) {
+                var output = node('div'); output.appendChild(node('p', t('queryResults') + ': ' + p.results.length));
+                p.results.forEach(function (row) { output.appendChild(node('p', '#' + row.id + ' · ' + row.name + ' · ' + row.region + ' · ' + row.date + ' · ' + row.status + ' · ' + row.qq)); });
+                card.appendChild(output);
             }
+            result.appendChild(card);
         });
-        if (!selected.length) {
-            showMessage('thonly-ai-status', '没有勾选任何候选操作。', false);
-            return;
-        }
-        var year = Number(currentYear());
-        var mismatched = selected.filter(function (operation) {
-            var match = /^(\d{4})[/.\-]/.exec((operation && operation.date) || '');
-            return match && +match[1] !== year;
+        var audit = el('audit'); audit.replaceChildren();
+        (session ? session.audit : []).slice().reverse().forEach(function (entry) {
+            var detail = node('details'); detail.appendChild(node('summary', date(entry.at) + ' · ' + entry.actor + ' · ' + t(entry.action)));
+            detail.appendChild(node('pre', JSON.stringify(entry.detail, null, 2))); audit.appendChild(detail);
         });
-        if (mismatched.length) {
-            showMessage('thonly-ai-status', '有 ' + mismatched.length
-                + ' 条候选的日期年份与当前年份不一致，请先切换到对应年份再应用。', false);
-            return;
-        }
-        if (applyButton) {
-            applyButton.disabled = true;
-        }
-        postJson(BASE + '/apply', {year: year, operations: selected}).then(function (data) {
-            if (data && data.errors && data.errors.length) {
-                showMessage('thonly-ai-status', '已应用 ' + (data.applied || 0) + ' 条；'
-                    + data.errors.join('；'), false);
-            } else {
-                showMessage('thonly-ai-status', '已应用 ' + (data.applied || 0) + ' 条，正在刷新…', true);
-            }
-            if (data && data.applied > 0) {
-                if (window.ThonlyActivity) window.ThonlyActivity.refresh('已应用 AI 整理结果。');
-                if (applyButton) applyButton.disabled = true;
-            } else if (applyButton) {
-                applyButton.disabled = false;
-            }
-        }).catch(function (error) {
-            showMessage('thonly-ai-status', error.message || '应用失败。', false);
-            if (applyButton) {
-                applyButton.disabled = false;
-            }
-        });
+        controls();
     }
-
-    if (importButton) {
-        importButton.addEventListener('click', openAi);
-    }
-    if (organizeButton) {
-        organizeButton.addEventListener('click', organize);
-    }
-    if (applyButton) {
-        applyButton.addEventListener('click', apply);
-    }
-    if (aiText) {
-        aiText.addEventListener('input', updateCount);
-    }
-
-    // ---------- 关闭弹窗 ----------
-
-    function closeDialogs() {
-        show(configDialog, false);
-        show(aiDialog, false);
-    }
-
-    Array.prototype.forEach.call(document.querySelectorAll('.thonly-ai-cancel'), function (button) {
-        button.addEventListener('click', closeDialogs);
+    el('result').addEventListener('input', function (event) {
+        var card = event.target.closest('.thonly-ai-proposal'); if (!card) return;
+        var approve = card.querySelector('[data-approve]'), reject = card.querySelector('[data-reject]');
+        if (event.target.hasAttribute('data-field')) { approve.checked = false; reject.checked = false; }
+        if (event.target === approve && approve.checked) reject.checked = false;
+        if (event.target === reject && reject.checked) approve.checked = false;
+        dirty = true; status(t('unsaved')); controls();
     });
-    [configDialog, aiDialog].forEach(function (dialog) {
-        if (!dialog) {
-            return;
+    function attachments() {
+        el('attachments').replaceChildren();
+        images.forEach(function (image, index) {
+            var item = node('div'); imagePreview(image, item);
+            item.appendChild(button(t('removeImage'), function () { if (!busy) { images.splice(index, 1); attachments(); } }));
+            el('attachments').appendChild(item);
+        });
+    }
+    el('images').addEventListener('change', function () { var files = Array.from(this.files); this.value = ''; run(async function () {
+        if (images.length + files.length > 8) throw new Error(t('imageLimit'));
+        var added = [];
+        for (var file of files) {
+            if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 2 * 1024 * 1024) throw new Error(t('imageLimit'));
+            var data = await new Promise(function (resolve, reject) {
+                var reader = new FileReader(); reader.onload = function () { resolve(reader.result.split(',')[1]); }; reader.onerror = reject; reader.readAsDataURL(file);
+            });
+            added.push({mediaType: file.type, data: data});
         }
-        Array.prototype.forEach.call(dialog.querySelectorAll('.wiki-dialog-close'), function (button) {
-            button.addEventListener('click', closeDialogs);
-        });
-        dialog.addEventListener('click', function (event) {
-            if (event.target === dialog) {
-                closeDialogs();
-            }
-        });
-    });
-    document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape') {
-            closeDialogs();
+        images = images.concat(added); attachments();
+    }); });
+    el('organize').addEventListener('click', function () { run(async function () {
+        await save();
+        if (!el('text').value.trim() && !images.length) throw new Error(t('inputEmpty'));
+        if (!session) session = await request('/sessions', {year: year()});
+        status(t('analyzing'));
+        session = await request('/sessions/' + session.id + '/analyze', {version: session.version, text: el('text').value, images: images});
+        el('text').value = ''; images = []; attachments(); dirty = false; render(); await list();
+        var last = session.turns[session.turns.length - 1]; status(last.error || t('analyzed'));
+    }); });
+    el('save-review').addEventListener('click', function () { run(save); });
+    el('apply').addEventListener('click', function () { run(async function () {
+        await save();
+        session = await request('/sessions/' + session.id + '/apply', {version: session.version}); render(); status(t('appliedMessage'));
+        if (window.ThonlyActivity) await window.ThonlyActivity.refresh();
+    }); });
+    el('new').addEventListener('click', function () { run(async function () {
+        await save(); session = await request('/sessions', {year: year()}); render(); await list(); status('');
+    }); });
+    el('sessions').addEventListener('change', function () { var id = this.value; run(async function () {
+        await save(); session = id ? await request('/sessions/' + id) : null; render(); status('');
+    }); });
+    el('reload').addEventListener('click', function () { run(async function () {
+        // A conflict leaves the draft visible. Explicit reload is the user's choice to discard it.
+        if (session) session = await request('/sessions/' + session.id); dirty = false; render(); await list(); status('');
+    }); });
+    var open = document.getElementById('thonly-ai-import');
+    if (open) open.addEventListener('click', function () { opener = open; dialog.hidden = false; run(async function () {
+        var settings = await request('/config'); el('upload-label').hidden = !settings.images;
+        el('image-hint').textContent = t(settings.images ? 'imageLimit' : 'imageDisabled');
+        if (session && session.year !== year()) { await save(); session = null; }
+        await list(); if (!dirty) render(); el('text').focus();
+    }); });
+    function hide() { dialog.hidden = true; if (opener) opener.focus(); }
+    function close() {
+        if (busy) { if (!dirty) hide(); return; }
+        run(async function () { await save(); hide(); });
+    }
+    dialog.querySelectorAll('.wiki-dialog-close,.thonly-ai-cancel').forEach(function (b) { b.addEventListener('click', close); });
+    dialog.addEventListener('click', function (event) { if (event.target === dialog) close(); });
+    dialog.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+        if (event.key === 'Tab') {
+            var items = Array.from(dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary'))
+                .filter(function (item) { return item.getClientRects().length; });
+            var first = items[0], last = items[items.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         }
     });
+    window.addEventListener('beforeunload', function (event) { if (dirty || el('text').value || images.length) { event.preventDefault(); event.returnValue = ''; } });
 })();

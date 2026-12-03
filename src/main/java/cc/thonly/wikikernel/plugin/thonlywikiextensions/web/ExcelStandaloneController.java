@@ -49,6 +49,9 @@ public class ExcelStandaloneController {
     public ModelAndView page(@org.springframework.web.bind.annotation.RequestParam(value = "year", required = false)
                              Integer year) {
         Viewer viewer = currentUser.viewer();
+        if (!accessCheck.canRead(PAGE_TITLE, viewer)) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
+        }
         List<Integer> years = store.years();
         int target = year == null || !years.contains(year) ? store.defaultYear() : year;
         Map<String, Object> model = new LinkedHashMap<>();

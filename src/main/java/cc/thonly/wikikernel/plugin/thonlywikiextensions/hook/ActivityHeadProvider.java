@@ -41,12 +41,12 @@ public class ActivityHeadProvider implements HtmlHeadProvider {
             return List.of(
                     "<link rel=\"stylesheet\" href=\"/plugins/thonly-wiki-extensions/activity-toolbar.css?v=1\">",
                     "<link rel=\"stylesheet\" href=\"/plugins/thonly-wiki-extensions/activity.css?v=4\">",
-                    "<link rel=\"stylesheet\" href=\"/plugins/thonly-wiki-extensions/activity-ai.css\">",
+                    "<link rel=\"stylesheet\" href=\"/plugins/thonly-wiki-extensions/activity-ai.css?v=3\">",
                     "<script defer src=\"/plugins/thonly-wiki-extensions/activity-regions.js?v=3\"></script>",
                     "<link rel=\"stylesheet\" href=\"/plugins/thonly-wiki-extensions/activity-loading.css?v=1\">",
                     "<script defer src=\"/plugins/thonly-wiki-extensions/activity-filter-menu.js?v=1\"></script>",
                     "<script defer src=\"/plugins/thonly-wiki-extensions/activity.js?v=6\"></script>",
-                    "<script defer src=\"/plugins/thonly-wiki-extensions/activity-ai.js?v=2\"></script>");
+                    "<script defer src=\"/plugins/thonly-wiki-extensions/activity-ai.js?v=3\"></script>");
         }
         if (ThonlyActivitySchedulePlugin.MAP_PAGE_TITLE.equals(title)) {
             // ECharts（~2.5MB）只在「活动分布地图」这一个页面加载

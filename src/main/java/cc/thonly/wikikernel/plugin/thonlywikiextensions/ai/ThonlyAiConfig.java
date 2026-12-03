@@ -48,6 +48,7 @@ public class ThonlyAiConfig {
     }
 
     public String apiKey() { return ""; }
+    public boolean supportsImages() { return tasks.supportsImages("activity"); }
     public String endpoint() { return "core-ai:activity"; }
 
     /** Compatibility for older activity clients. New clients configure AI in core. */

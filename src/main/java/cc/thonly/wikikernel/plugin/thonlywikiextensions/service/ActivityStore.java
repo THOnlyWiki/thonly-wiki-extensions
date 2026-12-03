@@ -90,13 +90,22 @@ public class ActivityStore {
     }
 
     /** 建某年的活动表（不存在才建）。 */
-    public void ensureYear(int year) {
+    private final Set<Integer> createdYears = new java.util.HashSet<>();
+
+    public synchronized void ensureYear(int year) {
         String table = tableOf(year);
+        if (createdYears.contains(year)) return;
         db.update("CREATE TABLE IF NOT EXISTS " + table + " ("
                 + "id INTEGER PRIMARY KEY, category TEXT NOT NULL, status TEXT, name TEXT NOT NULL,"
                 + "region TEXT, date TEXT, qq TEXT, sort_order INTEGER NOT NULL DEFAULT 0,"
                 + "deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
                 + tableOptions());
+        createdYears.add(year);
+    }
+
+    /** Hold the current row until the surrounding review transaction commits. */
+    public void lockForReview(int year, long id) {
+        db.update("UPDATE " + tableOf(year) + " SET id = id WHERE id = ?", id);
     }
 
     /** 已经确保存在的「最远年份」：跨年后的第一个请求会再补一次（volatile，不依赖重启）。 */

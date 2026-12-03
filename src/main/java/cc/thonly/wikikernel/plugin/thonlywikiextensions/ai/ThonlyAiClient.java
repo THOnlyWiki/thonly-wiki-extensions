@@ -22,4 +22,12 @@ public class ThonlyAiClient {
             throw new ThonlyAiException("AI 整理失败，请检查 AI 管理中的活动整理场景。", exception);
         }
     }
+
+    public String analyze(String system, String input, java.util.List<cc.thonly.wikikernel.common.ai.AiImage> images) {
+        try {
+            return tasks.complete("activity", current.viewer(), system, input, images);
+        } catch (cc.thonly.wikikernel.common.ai.AiException exception) {
+            throw new ThonlyAiException(exception.getMessage(), exception);
+        }
+    }
 }
