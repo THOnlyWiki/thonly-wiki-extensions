@@ -5,7 +5,6 @@ import cc.thonly.wikikernel.common.extension.PageDisplayContext;
 import cc.thonly.wikikernel.common.extension.PageDisplayHook;
 import cc.thonly.wikikernel.common.service.AccessCheck;
 import cc.thonly.wikikernel.plugin.thonlywikiextensions.ThonlyActivitySchedulePlugin;
-import cc.thonly.wikikernel.plugin.thonlywikiextensions.ai.ThonlyAiConfig;
 import cc.thonly.wikikernel.plugin.thonlywikiextensions.service.ActivityStore;
 import cc.thonly.wikikernel.plugin.thonlywikiextensions.service.CalendarLinks;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,8 +32,6 @@ public class ActivityPageHook implements PageDisplayHook {
     @Autowired
     private AccessCheck accessCheck;
 
-    @Autowired
-    private ThonlyAiConfig aiConfig;
 
     @Override
     public int order() {
@@ -63,7 +60,6 @@ public class ActivityPageHook implements PageDisplayHook {
                         Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
         boolean canEdit = context.viewer().loggedIn() && accessCheck.can(AccessAction.EDIT, PAGE_TITLE, context.viewer());
-        boolean canAdmin = context.viewer().loggedIn() && accessCheck.can(AccessAction.PROTECT, PAGE_TITLE, context.viewer());
 
         StringBuilder html = new StringBuilder(24576);
         html.append("<div class=\"thonly-activity-app thonly-app\"><div class=\"thonly-activity-content\">");
@@ -72,15 +68,11 @@ public class ActivityPageHook implements PageDisplayHook {
                 .append(" href=\"https://qm.qq.com/cgi-bin/qm/qr?_wv=1027&amp;k=yI4hzduOvfoisCSfcG7RRD5O5daf_UDi\">")
                 .append("反馈与交流：868256565</a></div>");
         html.append(ActivityToolbar.open(PAGE_TITLE));
-        if (canEdit || canAdmin) {
+        if (canEdit) {
             html.append("<div class=\"thonly-management\" aria-label=\"活动管理\">");
             if (canEdit) {
                 html.append("<button type=\"button\" id=\"thonly-history\" class=\"wiki-button\">变更历史</button>")
                         .append("<button type=\"button\" id=\"thonly-add\" class=\"wiki-button wiki-button-primary\">＋ 添加活动</button>");
-            }
-            if (canAdmin) {
-                html.append("<details class=\"thonly-admin-tools\"><summary>更多工具</summary>")
-                        .append(aiBar(aiConfig.settings())).append("</details>");
             }
             html.append("</div>");
         }
@@ -106,9 +98,6 @@ public class ActivityPageHook implements PageDisplayHook {
         html.append(detailDialog(canEdit));
         if (canEdit) {
             html.append(editDialog()).append(historyDialog());
-        }
-        if (canAdmin) {
-            html.append(ActivityAiDialog.render());
         }
         html.append("<p class=\"thonly-message\" id=\"thonly-message\" role=\"status\" hidden></p></div>");
         return html.toString();
@@ -271,20 +260,6 @@ public class ActivityPageHook implements PageDisplayHook {
                 + "<div class=\"wiki-dialog-actions\"><a id=\"thonly-detail-ics\" class=\"wiki-button\" download=\"\">加入日历</a>"
                 + (canEdit ? "<button type=\"button\" class=\"wiki-button wiki-button-primary\" id=\"thonly-detail-edit\">编辑活动</button>" : "")
                 + "</div></div></div>";
-    }
-
-    /** 管理员工具条：AI 整理与 AI 接口设置。 */
-    private static String aiBar(ThonlyAiConfig.Settings settings) {
-        StringBuilder html = new StringBuilder();
-        html.append("<div class=\"thonly-editor-bar thonly-ai-bar\">");
-        if (settings != null && settings.enabled()) {
-            html.append("<button type=\"button\" id=\"thonly-ai-import\">")
-                    .append(esc(settings.buttonLabel()))
-                    .append("</button>");
-        }
-        html.append("<button type=\"button\" id=\"thonly-ai-config\" class=\"wiki-button\">AI 设置</button>");
-        html.append("</div>");
-        return html.toString();
     }
 
     /** 编辑抽屉复用通用按钮与主题变量，保留现有字段 ID 和写接口。 */

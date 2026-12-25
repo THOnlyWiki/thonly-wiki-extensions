@@ -2,7 +2,7 @@ plugins {
     id 'java'
 }
 
-description = 'Comments 扩展移植：<comment /> 页面评论区（发表 / 回复 / 删除，支持 wikitext）'
+description = 'Activity calendar, directory and page generator'
 
 dependencies {
     compileOnly project(':common')

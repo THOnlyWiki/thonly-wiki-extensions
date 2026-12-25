@@ -119,33 +119,8 @@
     font-size: .85em;
 }
 
-.thonly-admin-tools {
-    position: relative;
-    font-size: .85em;
-}
 
-.thonly-admin-tools summary {
-    cursor: pointer;
-    color: var(--thonly-muted);
-    padding: 8px;
-}
 
-.thonly-activity-app .thonly-ai-bar {
-    position: absolute;
-    inset-inline-end: 0;
-    top: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    min-width: 150px;
-    z-index: 5;
-    background: var(--thonly-bg);
-    border: 1px solid var(--thonly-border);
-    border-radius: var(--thonly-radius);
-    padding: 10px;
-    box-shadow: 0 4px 18px #00000012;
-}
 
 .thonly-activity-app .thonly-filters {
     background: var(--thonly-bg);
@@ -602,9 +577,6 @@ body.thonly-dialog-open {
     border-radius: var(--thonly-radius);
 }
 
-.thonly-activity-overlay .thonly-ai-dialog {
-    width: min(920px,94vw);
-}
 
 .thonly-activity-overlay .wiki-dialog-title {
     padding: 18px 22px;

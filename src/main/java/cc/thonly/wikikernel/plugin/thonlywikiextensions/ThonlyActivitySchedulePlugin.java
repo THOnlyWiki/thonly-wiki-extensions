@@ -52,6 +52,9 @@ public class ThonlyActivitySchedulePlugin implements WikiPlugin {
     /** 站点设置里的功能开关（与 config-catalog.yaml 一致）。 */
     public static final String ENABLED_KEY = "features.thonly-wiki-extensions";
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private cc.thonly.wikikernel.plugin.thonlywikiextensions.service.ActivityEditSkill activitySkill;
+
     /** 页面正文接管（注册为扩展点，参见 PLUGIN-DEV：@Component 只是 Spring Bean，扩展要 context.register）。 */
     @org.springframework.beans.factory.annotation.Autowired
     private ActivityPageHook pageHook;
@@ -76,6 +79,7 @@ public class ThonlyActivitySchedulePlugin implements WikiPlugin {
         context.register(cc.thonly.wikikernel.common.extension.MessageBundle.class, activityLogs);
         context.register(cc.thonly.wikikernel.common.extension.ActivityProvider.class,
                 new cc.thonly.wikikernel.plugin.thonlywikiextensions.service.ActivityNewsProvider(activityStore));
+        context.register(cc.thonly.wikikernel.common.extension.EditSkill.class, activitySkill);
         context.register(PageDisplayHook.class, pageHook);
         context.register(PageDisplayHook.class, mapPageHook);
         context.register(PageDisplayHook.class, calendarPageHook);
@@ -98,7 +102,7 @@ public class ThonlyActivitySchedulePlugin implements WikiPlugin {
 
     @Override
     public PluginDescriptor descriptor() {
-        return new PluginDescriptor("thonly-wiki-extensions", "Thonly Wiki Extensions", "1.0.0",
+        return new PluginDescriptor("thonly-wiki-extensions", "Thonly Wiki Extensions", "1.1.0",
                 "全国东方Project线下活动速查表（分年份数据表 + 变更回溯 + 最近更改日志 + /excel 独立页 + 日历导出 "
                         + "+ 活动分布地图 + 活动日历 <touhou-calendar /> 与 /calendar 独立页 + 页面生成器）");
     }

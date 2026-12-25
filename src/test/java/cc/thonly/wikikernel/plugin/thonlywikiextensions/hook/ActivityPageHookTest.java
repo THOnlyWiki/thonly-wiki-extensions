@@ -4,7 +4,6 @@ import cc.thonly.wikikernel.common.access.AccessAction;
 import cc.thonly.wikikernel.common.extension.PageDisplayContext;
 import cc.thonly.wikikernel.common.extension.Viewer;
 import cc.thonly.wikikernel.common.service.AccessCheck;
-import cc.thonly.wikikernel.plugin.thonlywikiextensions.ai.ThonlyAiConfig;
 import cc.thonly.wikikernel.plugin.thonlywikiextensions.service.ActivityStore;
 import org.junit.jupiter.api.Test;
 
@@ -95,7 +94,7 @@ class ActivityPageHookTest {
         assertTrue(editor.contains("/excel/calendar/2026/2.ics"));
         assertFalse(editor.contains("/excel/calendar/2026/6.ics"));
         String admin = hook(ROWS, true).renderBody(context(TITLE, EDITOR));
-        assertTrue(admin.contains("id=\"thonly-ai-config\""));
+        assertFalse(admin.contains("id=\"thonly-ai-config\""));
         var matcher = Pattern.compile("\\bid=\"([^\"]+)\"").matcher(admin);
         Set<String> ids = new HashSet<>();
         while (matcher.find()) { assertTrue(ids.add(matcher.group(1)), matcher.group(1)); }
@@ -136,11 +135,6 @@ class ActivityPageHookTest {
                 return action != AccessAction.PROTECT || admin;
             }
             @Override public Optional<String> blockNotice(Viewer viewer) { return Optional.empty(); }
-        });
-        set(hook, "aiConfig", new ThonlyAiConfig(null, null, null) {
-            @Override public Settings settings() {
-                return new Settings(true, "AI 整理导入", "", "", false, false);
-            }
         });
         return hook;
     }
